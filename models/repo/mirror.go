@@ -6,6 +6,7 @@ package repo
 
 import (
 	"context"
+	"net/url"
 	"time"
 
 	"gitea.dev/models/db"
@@ -67,6 +68,16 @@ func (m *Mirror) GetRemoteName() string {
 	return "origin"
 }
 
+// SanitizedLFSEndpoint returns the LFS endpoint without its login
+func (m *Mirror) SanitizedLFSEndpoint() string {
+	u, err := url.Parse(m.LFSEndpoint)
+	if err != nil || u.User == nil {
+		return m.LFSEndpoint // no login, or a local path or scp-like address that is no URL
+	}
+	u.User = nil
+	return u.String()
+}
+
 // ScheduleNextUpdate calculates and sets next update time.
 func (m *Mirror) ScheduleNextUpdate() {
 	if m.Interval != 0 {
@@ -100,9 +111,9 @@ func TouchMirror(ctx context.Context, m *Mirror) error {
 	return err
 }
 
-// DeleteMirrorByRepoID deletes a mirror by repoID
-func DeleteMirrorByRepoID(ctx context.Context, repoID int64) error {
-	_, err := db.GetEngine(ctx).Delete(&Mirror{RepoID: repoID})
+// DeleteRepoPullMirror deletes the repo's mirror (pull mirror)
+func DeleteRepoPullMirror(ctx context.Context, repoID int64) error {
+	_, err := db.GetEngine(ctx).Where("repo_id=?", repoID).Delete(&Mirror{})
 	return err
 }
 

@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/web"
 	webhook_module "gitea.dev/modules/webhook"
 	"gitea.dev/routers/api/v1/utils"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	webhook_service "gitea.dev/services/webhook"
@@ -51,8 +52,8 @@ func ListHooks(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/HookList"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	opts := &webhook.ListWebhookOptions{
 		ListOptions: utils.GetListOptions(ctx),
@@ -105,8 +106,8 @@ func GetHook(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/Hook"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	repo := ctx.Repo
 	hookID := ctx.PathParamInt64("id")
@@ -156,41 +157,15 @@ func ListDeliveries(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/HookDeliveryList"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	hookID := ctx.PathParamInt64("id")
 	if _, err := utils.GetRepoHook(ctx, ctx.Repo.Repository.ID, hookID); err != nil {
 		return
 	}
 
-	listOptions := utils.GetListOptions(ctx)
-	tasks, count, err := db.FindAndCount[webhook.HookTask](ctx, webhook.ListHookTaskOptions{
-		ListOptions: listOptions,
-		HookID:      hookID,
-	})
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	deliveries := make([]*api.HookDelivery, len(tasks))
-	for i, task := range tasks {
-		delivery := webhook_service.ToHookDelivery(task)
-		if delivery.Request != nil { // the list omits payloads, they are only returned per delivery
-			delivery.Request.Headers = nil
-			delivery.Request.Body = ""
-		}
-		if delivery.Response != nil {
-			delivery.Response.Headers = nil
-			delivery.Response.Body = ""
-		}
-		deliveries[i] = delivery
-	}
-
-	ctx.SetLinkHeader(count, listOptions.PageSize)
-	ctx.SetTotalCountHeader(count)
-	ctx.JSON(http.StatusOK, deliveries)
+	utils.ListHookDeliveries(ctx, hookID)
 }
 
 func GetDelivery(ctx *context.APIContext) {
@@ -224,24 +199,14 @@ func GetDelivery(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/HookDelivery"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	hookID := ctx.PathParamInt64("id")
 	if _, err := utils.GetRepoHook(ctx, ctx.Repo.Repository.ID, hookID); err != nil {
 		return
 	}
-	task, err := webhook.GetHookTaskByUUID(ctx, hookID, ctx.PathParam("uuid"))
-	if err != nil {
-		if webhook.IsErrHookTaskNotExist(err) {
-			ctx.APIErrorNotFound()
-		} else {
-			ctx.APIErrorInternal(err)
-		}
-		return
-	}
-
-	ctx.JSON(http.StatusOK, webhook_service.ToHookDelivery(task))
+	utils.GetHookDelivery(ctx, hookID)
 }
 
 // TestHook tests a hook
@@ -276,8 +241,8 @@ func TestHook(ctx *context.APIContext) {
 	// responses:
 	//   "204":
 	//     "$ref": "#/responses/empty"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	if ctx.Repo.Commit == nil {
 		// if repo does not have any commits, then don't send a webhook
@@ -345,8 +310,8 @@ func CreateHook(ctx *context.APIContext) {
 	// responses:
 	//   "201":
 	//     "$ref": "#/responses/Hook"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	utils.AddRepoHook(ctx, web.GetForm[*api.CreateHookOption](ctx))
 }
@@ -382,8 +347,8 @@ func EditHook(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/Hook"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 	form := web.GetForm[*api.EditHookOption](ctx)
 	hookID := ctx.PathParamInt64("id")
 	utils.EditRepoHook(ctx, form, hookID)
@@ -416,15 +381,16 @@ func DeleteHook(ctx *context.APIContext) {
 	// responses:
 	//   "204":
 	//     "$ref": "#/responses/empty"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
-	if err := webhook.DeleteWebhookByRepoID(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("id")); err != nil {
-		if webhook.IsErrWebhookNotExist(err) {
-			ctx.APIErrorNotFound()
-		} else {
-			ctx.APIErrorInternal(err)
-		}
+	//   default:
+	//     "$ref": "#/responses/error"
+	hook, err := utils.GetRepoHook(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("id"))
+	if err != nil {
 		return
 	}
+	if err := webhook.DeleteWebhookByRepoID(ctx, ctx.Repo.Repository.ID, hook.ID); err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	audit.RecordScoped(ctx, nil, ctx.Repo.Repository, audit.WebhookRemove, "webhook", hook.URL)
 	ctx.Status(http.StatusNoContent)
 }

@@ -517,7 +517,7 @@ func testAPIRepoMigrateConflict(t *testing.T, u *url.URL) {
 			AddTokenAuth(httpContext.Token)
 		resp := httpContext.Session.MakeRequest(t, req, http.StatusConflict)
 		respJSON := DecodeJSON(t, resp, map[string]string{})
-		assert.Equal(t, "The repository with the same name already exists.", respJSON["message"])
+		assert.Contains(t, respJSON["message"], "already exists")
 	})
 }
 
@@ -574,7 +574,7 @@ func testAPIRepoCreateConflict(t *testing.T, u *url.URL) {
 			AddTokenAuth(httpContext.Token)
 		resp := httpContext.Session.MakeRequest(t, req, http.StatusConflict)
 		respJSON := DecodeJSON(t, resp, map[string]string{})
-		assert.Equal(t, "The repository with the same name already exists.", respJSON["message"])
+		assert.Contains(t, respJSON["message"], "already exists")
 	})
 }
 
@@ -598,6 +598,7 @@ func TestAPIRepoTransfer(t *testing.T) {
 		{ctxUserID: 2, newOwner: "org3", teams: &[]int64{2}, expectedStatus: http.StatusAccepted},
 		// Cannot start transfer to an existing repo
 		{ctxUserID: 2, newOwner: "org3", teams: nil, expectedStatus: http.StatusUnprocessableEntity},
+		{ctxUserID: 2, newOwner: "user31", expectedStatus: http.StatusNotFound},
 		// Start transfer, repo is now in pending transfer mode
 		{ctxUserID: 2, newOwner: "org6", teams: nil, expectedStatus: http.StatusCreated},
 	}

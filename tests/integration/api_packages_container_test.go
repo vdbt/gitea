@@ -584,6 +584,8 @@ func TestPackageContainer(t *testing.T) {
 				assert.Equal(t, oci.MediaTypeImageIndex, pd.Files[0].Properties.GetByName(container_module.PropertyMediaType))
 				assert.Equal(t, indexManifestDigest, pd.Files[0].Properties.GetByName(container_module.PropertyDigest))
 
+				MakeRequest(t, NewRequest(t, "GET", pd.VersionWebLink()+"/"+indexManifestDigest), http.StatusNotFound)
+
 				lastPackageVersionID := pv.ID
 				t.Run("UploadAgain", func(t *testing.T) {
 					req := NewRequestWithBody(t, "PUT", fmt.Sprintf("%s/manifests/%s", url, multiTag), strings.NewReader(indexManifestContent)).
@@ -716,6 +718,7 @@ func TestPackageContainer(t *testing.T) {
 						req := NewRequest(t, "DELETE", c.url).
 							AddTokenAuth(userToken)
 						MakeRequest(t, req, http.StatusAccepted)
+						MakeRequest(t, req, http.StatusNotFound)
 
 						req = NewRequest(t, "HEAD", c.url).
 							AddTokenAuth(userToken)
@@ -785,7 +788,7 @@ func TestPackageContainer(t *testing.T) {
 			"email":    "user2@example.com",
 			"language": "en-US",
 		})
-		session.MakeRequest(t, req, http.StatusSeeOther)
+		session.MakeRequest(t, req, http.StatusOK)
 
 		t.Run(fmt.Sprintf("Catalog[%s]", newOwnerName), checkCatalog(newOwnerName))
 
@@ -794,6 +797,6 @@ func TestPackageContainer(t *testing.T) {
 			"email":    "user2@example.com",
 			"language": "en-US",
 		})
-		session.MakeRequest(t, req, http.StatusSeeOther)
+		session.MakeRequest(t, req, http.StatusOK)
 	})
 }
